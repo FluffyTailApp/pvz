@@ -1,127 +1,187 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#19191B"><link rel="manifest" href="manifest.json">
-<link href="https://fonts.googleapis.com/css2?family=Onest:wght@600;700;800&display=swap" rel="stylesheet">
-<title>ПВЗ Трекер</title>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ПВЗ: статистика</title>
 <style>
-*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
-body{background:#000;color:#F4F4F6;font:700 16px Onest,system-ui,sans-serif;padding-bottom:230px;user-select:none}
-header,section,.card{background:#19191B;border-radius:24px;padding:14px;margin-bottom:6px}
-header{border-radius:0 0 24px 24px;position:sticky;top:0;z-index:2;text-align:center}
-small{color:#9A99AF}
-button{font:inherit;color:#B77DF5;background:#2C2C35;border:0;border-radius:18px;min-height:56px;padding:8px;width:100%}
-button:active{filter:brightness(1.4)}
-.p{background:#A73AFD;color:#fff}.o{background:#2B1E14;color:#FF9A28}.on{outline:2px solid #B77DF5}
-.g{display:grid;grid-template-columns:repeat(var(--n,2),1fr);gap:8px;margin-top:8px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.big{font-size:28px;font-variant-numeric:tabular-nums}
-footer{position:fixed;bottom:0;left:0;right:0;background:#19191B;border-radius:24px 24px 0 0;padding:10px 10px calc(8px + env(safe-area-inset-bottom))}
-nav button{background:none;color:#5F5E6C;min-height:48px}nav .a{color:#B77DF5}
-#sheet{position:fixed;inset:0;background:#000b;z-index:5;display:flex;align-items:flex-end}
-#sheet[hidden],#toast[hidden]{display:none}
-#sheet>div{background:#19191B;border-radius:28px 28px 0 0;padding:16px;width:100%;max-height:92vh;overflow:auto}
-#toast{position:fixed;left:10px;right:10px;bottom:220px;z-index:3}
-</style></head><body>
-<div id="app"></div><div id="sheet" hidden></div><div id="toast" hidden></div>
+*{box-sizing:border-box;margin:0}
+body{background:#000;color:#F4F4F6;font:600 15px system-ui,sans-serif;padding:16px;max-width:1100px;margin:auto}
+section{background:#19191B;border-radius:24px;padding:18px;margin-bottom:10px}
+input,select,button{font:inherit;border:0;border-radius:14px;padding:12px 16px;background:#2C2C35;color:#F4F4F6;margin:4px}
+button{background:#A73AFD;cursor:pointer}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.cards div{background:#000;border-radius:16px;padding:14px;color:#9A99AF}
+.cards b{display:block;font-size:28px;color:#F4F4F6}
+.bar{display:flex;gap:10px;align-items:center;margin-top:6px}
+.bar span{width:110px;color:#9A99AF}
+.bar i{height:16px;background:#B77DF5;border-radius:8px}
+h3{margin-bottom:8px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<section id="login">
+  <h3>Вход</h3>
+  <input id="email" type="email" placeholder="Почта">
+  <input id="pass" type="password" placeholder="Пароль">
+  <button id="enter">Войти</button>
+</section>
+<div id="main" hidden>
+  <section>
+    с <input id="from" type="date"> по <input id="to" type="date">
+    <select id="mode">
+      <option value="">Все смены</option>
+      <option value="solo">Только solo</option>
+      <option value="paired">Только paired</option>
+    </select>
+    <button id="reload">Обновить</button>
+    <button id="csvV">CSV: визиты</button>
+    <button id="csvS">CSV: поставки</button>
+    <button id="json">JSON</button>
+  </section>
+  <div id="out"></div>
+</div>
+<p id="msg"></p>
 <script>
-const S={dim_shifts:[],fact_supplies:[],fact_visits:[]},KEY={dim_shifts:'shift_id',fact_supplies:'supply_id',fact_visits:'visit_id'};
-let db,tab='hall',last,pick={tags:[]};
-const $=s=>document.querySelector(s),now=()=>new Date().toISOString(),uid=()=>crypto.randomUUID();
-const shift=()=>S.dim_shifts.find(x=>!x.ended_at),supply=()=>S.fact_supplies.find(x=>!x.ended_at);
-const byId=id=>S.fact_visits.find(v=>v.visit_id===id);
-const tx=(t,f)=>f(db.transaction(t,'readwrite').objectStore(t));
-function save(t,o){const i=S[t].findIndex(x=>x[KEY[t]]===o[KEY[t]]);i<0?S[t].push(o):S[t][i]=o;tx(t,s=>s.put(o)).onerror=()=>alert('Не сохранено!')}
-function drop(t,id){S[t]=S[t].filter(x=>x[KEY[t]]!==id);tx(t,s=>s.delete(id))}
-const btn=(txt,act,cls='',arg='')=>`<button class="${cls}" data-a="${act}" data-v="${arg}">${txt}</button>`;
-const grid=(n,h)=>`<div class="g" style="--n:${n}">${h}</div>`;
-const dur=(a,b)=>{const s=Math.max(0,((b?Date.parse(b):Date.now())-Date.parse(a))/1000|0);return (s/60|0)+':'+String(s%60).padStart(2,'0')};
-const timer=a=>`<span data-t="${a}">${dur(a)}</span>`;
-const NAMES={picking:'Ищу на складе',fitting:'Примерка',waiting_return:'Ждёт проверки',checkout:'Оплата'};
+const SERVER = 'https://lbgxnxvcraypokqmpntl.supabase.co';
+const KEY = 'sb_publishable_8HBcuiosY39u2332RaNImw_22wDruSJ';
+const TZ = 'Asia/Krasnoyarsk';
+const $ = id => document.getElementById(id);
+let token = '', data = null;
 
-function card(v){
-  const id=v.visit_id,ret=v.visit_type==='dropoff_return';
-  let h=`<div class="card"><div class="row"><div>№${v.client_number} ${ret?'↩️':''} · ${v.items_total} шт<br><small>${NAMES[v.status]}</small></div><div class="big">${timer(v.arrived_at)}</div></div>`;
-  if(v.search_issue_type!=='none'&&!v.extra_search_found_at&&!v.is_item_not_found)
-    h+=grid(1,btn(`${v.search_issue_type==='lost_on_shelf'?'🔍 Потеряшка':'📦 В приёмке'} ${timer(v.picked_at)} — закрыть поиск`,'search','o',id));
-  if(ret)return h+grid(1,btn('Завершить возврат','doneRet','p',id))+'</div>';
-  if(v.status==='picking')h+=grid(1,btn('Отдал товары','give','p',id))+grid(2,btn('🔍 Потеряшка на складе','lost','o',id)+btn('📦 Ищу в приёмке','unp','o',id));
-  else h+=grid(3,btn('⏳ Ждёт проверки','wait',v.status==='waiting_return'?'on':'',id)+btn('💳 На оплате','pay',v.status==='checkout'?'on':'',id)+btn('Завершить','close','p',id));
-  return h+'</div>';
+async function api(path, options = {}) {
+  const headers = { apikey: KEY, 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const r = await fetch(SERVER + path, { ...options, headers });
+  if (!r.ok) throw new Error(r.status + ' ' + await r.text());
+  return r.json();
 }
-function render(){
-  const sh=shift(),sp=supply();
-  if(!sh){$('#app').innerHTML=`<section>${grid(1,btn('Начать смену: один (solo)','start','p','solo')+btn('Начать смену: в паре (paired)','start','','paired'))}${grid(1,btn('Экспорт данных','export'))}</section>`;return}
-  const act=S.fact_visits.filter(v=>v.shift_id===sh.shift_id&&v.status!=='closed');
-  let top=`<header>${sp?btn(`📦 Приёмка ${sp.items_count} шт · ${timer(sp.started_at)} — завершить`,'endSup','o'):btn('📦 Приёмка','sup')}</header>`;
-  let body=tab==='hall'?(act.map(card).join('')||'<section><small>В зале никого</small></section>'):stats(sh);
-  $('#app').innerHTML=top+body+`<footer>${tab==='hall'?`<div class="row"><div style="flex:3">${btn('+ Пик клиента','new','p','pickup')}</div><div style="flex:2">${btn('↩️ Возврат из дома','new','','dropoff_return')}</div></div>`:''}<nav class="g">${btn('Зал','tab',tab==='hall'?'a':'','hall')}${btn('Смена и экспорт','tab',tab==='stat'?'a':'','stat')}</nav></footer>`;
+
+async function all(table, id) {
+  const rows = [];
+  while (true) {
+    const part = await api(`/rest/v1/${table}?select=*&order=${id}&limit=1000&offset=${rows.length}`);
+    if (!part.length) return rows;
+    rows.push(...part);
+  }
 }
-function stats(sh){
-  const vs=S.fact_visits.filter(v=>v.shift_id===sh.shift_id&&v.status==='closed'),p=vs.filter(v=>v.visit_type==='pickup');
-  const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0),buy=sum(p,'items_purchased'),ref=sum(p,'items_returned');
-  const clean=p.filter(v=>!v.during_supply&&v.search_issue_type==='none'&&v.picked_at);
-  const sec=clean.reduce((s,v)=>s+(Date.parse(v.picked_at)-Date.parse(v.arrived_at))/1000,0);
-  const sup=S.fact_supplies.filter(s=>s.shift_id===sh.shift_id&&s.ended_at),min=sup.reduce((s,x)=>s+(Date.parse(x.ended_at)-Date.parse(x.started_at))/6e4,0);
-  const rows=[['Клиентов за заказом',p.length],['Возвратов из дома',vs.length-p.length],['Выкуплено',buy],['Отказы на ПВЗ',ref],['Принесли из дома',sum(vs,'items_returned')-ref],['Выкуп',buy+ref?Math.round(100*buy/(buy+ref))+'%':'—'],['Чистый поиск, сек',clean.length?Math.round(sec/clean.length):'—'],['Приёмка, шт/мин',min?(sum(sup,'items_count')/min).toFixed(1):'—']];
-  return `<section>${rows.map(r=>`<div class="row" style="padding:10px 0"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}${grid(1,btn('Экспорт данных','export')+btn('Закончить смену','endShift','o'))}</section>`;
+
+async function load() {
+  $('msg').textContent = 'Загрузка…';
+  try {
+    const [shifts, visits, supplies, weather, calendar] = await Promise.all([
+      all('dim_shifts', 'shift_id'), all('fact_visits', 'visit_id'), all('fact_supplies', 'supply_id'),
+      all('dim_weather_hourly', 'weather_hour_id'), all('dim_calendar', 'date_id')
+    ]);
+    const index = (rows, id) => Object.fromEntries(rows.map(x => [x[id], x]));
+    const s = index(shifts, 'shift_id'), w = index(weather, 'weather_hour_id'), c = index(calendar, 'date_id');
+    const extra = id => ({ shift_mode: s[id]?.shift_mode, shift_started_at: s[id]?.started_at, shift_ended_at: s[id]?.ended_at });
+    data = {
+      visits: visits.map(v => ({
+        ...v, ...extra(v.shift_id),
+        temp_c: null, precipitation_mm: null, weather_code: null, weather_label: null,
+        day_of_week: null, is_weekend: null, is_holiday: null, is_salary_window: null,
+        ...w[v.weather_hour_id], ...c[v.date_id]
+      })).sort((a, b) => a.arrived_at.localeCompare(b.arrived_at)),
+      supplies: supplies.map(x => ({ ...x, ...extra(x.shift_id) }))
+    };
+    $('msg').textContent = '';
+    show();
+  } catch (e) {
+    $('msg').textContent = 'Ошибка: ' + e.message;
+  }
 }
-const open=h=>{$('#sheet').innerHTML=`<div>${h}${grid(1,btn('Отмена','cancel'))}</div>`;$('#sheet').hidden=false};
-const shut=()=>{$('#sheet').hidden=true;pick={tags:[]};render()};
-const tiles=(a,act)=>grid(4,a.map(n=>btn(n,act,'',n)).join(''));
-function numpad(title,plus){open(`<div class="row"><span>${title}</span><span class="big" id="n">${pick.n}</span></div>`+grid(3,[1,2,3,4,5,6,7,8,9].map(d=>btn(d,'dig','',d)).join('')+btn('⌫','del')+btn(0,'dig','',0)+btn('OK','ok','p'))+(plus?grid(3,[10,50,100].map(d=>btn('+'+d,'add','',d)).join('')):grid(2,btn('−','add','',-1)+btn('+','add','',1))))}
-const setN=n=>{pick.n=Math.min(9999,Math.max(0,n));$('#n').textContent=pick.n};
-function closeSheet(){const v=byId(pick.id),t=v.items_total;
-  open(`<small>Необязательно</small>`+grid(2,['slow_payment:💳 Долгая оплата','slow_search:🔍 Долгий поиск','complex_return:📦 Сложный брак','app_lag:🖥 Лагает софт WB'].map(x=>{const[k,l]=x.split(':');return btn(l,'tag',pick.tags.includes(k)?'on':'',k)}).join(''))+grid(2,btn('Выдано всё','fin','p',0)+btn('Отказ от всего','fin','o',t))+(t>1?'<p style="margin-top:12px">Сколько вернул?</p>'+tiles([...Array(t-1)].map((_,i)=>i+1),'fin'):''))}
-function patch(id,p){const v=byId(id);last={...v};save('fact_visits',{...v,...p});
-  $('#toast').innerHTML=btn('Отменить последнее действие','undo');$('#toast').hidden=false;clearTimeout(patch.t);patch.t=setTimeout(()=>$('#toast').hidden=true,5000)}
-function count(n){const v=byId(pick.id);save('fact_visits',{...v,items_total:n,items_returned:v.visit_type==='pickup'?0:n});shut()}
-function newVisit(type){const sh=shift(),mine=S.fact_visits.filter(v=>v.shift_id===sh.shift_id),ret=type==='dropoff_return';
-  const v={visit_id:uid(),shift_id:sh.shift_id,client_number:Math.max(0,...mine.map(x=>x.client_number))+1,visit_type:type,status:ret?'waiting_return':'picking',arrived_at:now(),picked_at:null,waiting_return_at:null,checkout_started_at:null,left_at:null,items_total:0,items_purchased:0,items_returned:0,concurrent_clients:mine.filter(x=>x.status!=='closed').length,during_supply:!!supply(),search_issue_type:'none',extra_search_found_at:null,is_item_not_found:false,tags:[],weather_hour_id:null,date_id:null};
-  save('fact_visits',v);pick={id:v.visit_id,n:0,tags:[],mode:'count'};
-  open('<p>Сколько вещей?</p>'+tiles(ret?[1,2,3]:[1,2,3,4,5,6,7],'count')+grid(1,btn(ret?'4+':'8+','more','',ret?4:8)))}
-function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
-function exportData(kind){
-  const mart=S.fact_visits.map(v=>({...v,...S.dim_shifts.find(s=>s.shift_id===v.shift_id),shift_started_at:S.dim_shifts.find(s=>s.shift_id===v.shift_id).started_at}));
-  const set={visits:mart,supplies:S.fact_supplies};
-  if(kind==='json')return download('pvz.json',JSON.stringify(set),'application/json');
-  const rows=set[kind];if(!rows.length)return alert('Пока нет данных');
-  const cols=Object.keys(rows[0]),q=x=>'"'+String(Array.isArray(x)?x.join('|'):x??'').replace(/"/g,'""')+'"';
-  download(`pvz_${kind}.csv`,'\ufeff'+[cols,...rows.map(r=>cols.map(c=>r[c]))].map(r=>r.map(q).join(',')).join('\n'),'text/csv');
+
+function filtered(rows, time) {
+  return rows.filter(r => {
+    const day = new Date(r[time]).toLocaleDateString('sv-SE', { timeZone: TZ });
+    return (!$('from').value || day >= $('from').value)
+      && (!$('to').value || day <= $('to').value)
+      && (!$('mode').value || r.shift_mode === $('mode').value);
+  });
 }
-const A={
-  start:m=>save('dim_shifts',{shift_id:uid(),started_at:now(),ended_at:null,shift_mode:m,notes:null}),
-  endShift:()=>{const sh=shift();if(supply()||S.fact_visits.some(v=>v.shift_id===sh.shift_id&&v.status!=='closed'))return alert('Сначала закройте клиентов и приёмку');if(confirm('Закончить смену?')){save('dim_shifts',{...sh,ended_at:now()});tab='hall'}},
-  tab:t=>tab=t,
-  new:newVisit,
-  count:n=>count(+n),
-  more:n=>{pick.n=+n;numpad('Вещей')},
-  sup:()=>{pick={n:0,tags:[],mode:'sup'};numpad('Товаров по накладной',true)},
-  dig:d=>setN(+(String(pick.n)+d)),add:d=>setN(pick.n+ +d),del:()=>setN(pick.n/10|0),
-  ok:()=>{if(!pick.n)return;if(pick.mode==='count')return count(pick.n);save('fact_supplies',{supply_id:uid(),shift_id:shift().shift_id,started_at:now(),ended_at:null,items_count:pick.n});shut()},
-  endSup:()=>{if(confirm('Завершить приёмку?'))save('fact_supplies',{...supply(),ended_at:now()})},
-  cancel:()=>{if(pick.mode==='count')drop('fact_visits',pick.id);shut()},
-  give:id=>patch(id,{picked_at:now(),status:'fitting'}),
-  lost:id=>patch(id,{picked_at:now(),status:'fitting',search_issue_type:'lost_on_shelf'}),
-  unp:id=>patch(id,{picked_at:now(),status:'fitting',search_issue_type:'unpacked_supply'}),
-  search:id=>{pick={id,tags:[]};open(grid(1,btn('Товар найден','found','p',1)+btn('Не найден','found','o',0)))},
-  found:ok=>{patch(pick.id,+ok?{extra_search_found_at:now()}:{is_item_not_found:true});shut()},
-  wait:id=>patch(id,{waiting_return_at:now(),status:'waiting_return'}),
-  pay:id=>patch(id,{checkout_started_at:now(),status:'checkout'}),
-  doneRet:id=>patch(id,{left_at:now(),status:'closed'}),
-  close:id=>{pick={id,tags:[]};closeSheet()},
-  tag:k=>{pick.tags=pick.tags.includes(k)?pick.tags.filter(x=>x!==k):[...pick.tags,k];closeSheet()},
-  fin:r=>{const t=byId(pick.id).items_total;patch(pick.id,{items_returned:+r,items_purchased:t-r,tags:pick.tags,left_at:now(),status:'closed'});shut()},
-  undo:()=>{save('fact_visits',last);$('#toast').hidden=true},
-  export:()=>{pick={tags:[]};open(grid(1,btn('CSV: визиты','dl','p','visits')+btn('CSV: поставки','dl','p','supplies')+btn('JSON: всё','dl','','json')))},
-  dl:exportData
-};
-document.onclick=e=>{const b=e.target.closest('[data-a]');if(!b||!db)return;const a=b.dataset.a;A[a](b.dataset.v);navigator.vibrate?.(20);if($('#sheet').hidden)render()};
-setInterval(()=>document.querySelectorAll('[data-t]').forEach(e=>e.textContent=dur(e.dataset.t)),1000);
-const r=indexedDB.open('pvz',1);
-r.onupgradeneeded=()=>Object.entries(KEY).forEach(([t,k])=>r.result.createObjectStore(t,{keyPath:k}));
-r.onsuccess=async()=>{db=r.result;for(const t in S)await new Promise(ok=>tx(t,s=>s.getAll()).onsuccess=e=>{S[t]=e.target.result;ok()});
-  S.fact_visits.sort((a,b)=>a.arrived_at.localeCompare(b.arrived_at));
-  S.fact_visits.filter(v=>!v.items_total).forEach(v=>drop('fact_visits',v.visit_id));render()};
-navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
-</script></body></html>
+
+const sum = (rows, f) => rows.reduce((total, r) => total + f(r), 0);
+const seconds = (a, b) => (new Date(b) - new Date(a)) / 1000;
+
+function bars(title, rows, label) {
+  const count = {};
+  rows.forEach(r => { const k = label(r); count[k] = (count[k] || 0) + 1; });
+  const max = Math.max(1, ...Object.values(count));
+  return `<section><h3>${title}</h3>` + Object.keys(count).sort().map(k =>
+    `<div class="bar"><span>${k}</span><i style="width:${60 * count[k] / max}%"></i>${count[k]}</div>`).join('') + '</section>';
+}
+
+function show() {
+  const v = filtered(data.visits, 'arrived_at').filter(x => x.status === 'closed');
+  const pick = v.filter(x => x.visit_type === 'pickup');
+  const home = v.filter(x => x.visit_type === 'dropoff_return');
+  const clean = pick.filter(x => !x.during_supply && x.search_issue_type === 'none' && x.picked_at);
+  const sup = filtered(data.supplies, 'started_at').filter(x => x.ended_at);
+  const bought = sum(pick, x => x.items_purchased), refused = sum(pick, x => x.items_returned);
+  const minutes = sum(sup, x => seconds(x.started_at, x.ended_at)) / 60;
+  const cards = [
+    ['Клиентов за заказом', pick.length],
+    ['Возвратов из дома', home.length],
+    ['Выкуплено вещей', bought],
+    ['Отказов на ПВЗ', refused],
+    ['Принято из дома', sum(home, x => x.items_returned)],
+    ['Не принято (брак без заявки)', sum(home, x => x.items_rejected)],
+    ['Выкуп', bought + refused ? Math.round(100 * bought / (bought + refused)) + '%' : '—'],
+    ['Чистый поиск, сек', clean.length ? Math.round(sum(clean, x => seconds(x.arrived_at, x.picked_at)) / clean.length) : '—'],
+    ['Визит за заказом, мин', pick.length ? (sum(pick, x => seconds(x.arrived_at, x.left_at)) / pick.length / 60).toFixed(1) : '—'],
+    ['Приёмка, шт/мин', minutes ? (sum(sup, x => x.items_count) / minutes).toFixed(1) : '—'],
+    ['Задержки поиска', pick.filter(x => x.search_issue_type !== 'none').length],
+    ['Не найдено', pick.filter(x => x.is_item_not_found).length]
+  ];
+  const local = (x, options) => new Date(x.arrived_at).toLocaleString('ru-RU', { timeZone: TZ, ...options });
+  const days = ['', '1 Пн', '2 Вт', '3 Ср', '4 Чт', '5 Пт', '6 Сб', '7 Вс'];
+  $('out').innerHTML =
+    '<section class="cards">' + cards.map(c => `<div>${c[0]}<b>${c[1]}</b></div>`).join('') + '</section>'
+    + bars('Визиты по часам', v, x => local(x, { hour: '2-digit' }) + ':00')
+    + bars('По дням недели', v, x => days[x.day_of_week] || 'нет данных')
+    + bars('По погоде', v, x => x.weather_label || 'нет данных');
+}
+
+function save(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+}
+
+function csv(name, rows) {
+  if (!rows.length) return alert('Нет данных за период');
+  const columns = [...new Set(rows.flatMap(Object.keys))];
+  const cell = x => '"' + String(Array.isArray(x) ? x.join('|') : x ?? '').replace(/"/g, '""') + '"';
+  const lines = [columns, ...rows.map(r => columns.map(c => r[c]))].map(line => line.map(cell).join(','));
+  save(name, '\ufeff' + lines.join('\n'), 'text/csv');
+}
+
+async function enter() {
+  try {
+    const answer = await api('/auth/v1/token?grant_type=password', {
+      method: 'POST', body: JSON.stringify({ email: $('email').value.trim(), password: $('pass').value })
+    });
+    token = answer.access_token;
+    $('login').hidden = true;
+    $('main').hidden = false;
+    load();
+  } catch (e) {
+    $('msg').textContent = 'Не вошли: ' + e.message;
+  }
+}
+
+$('enter').onclick = enter;
+$('pass').onkeydown = e => { if (e.key === 'Enter') enter(); };
+$('reload').onclick = load;
+['from', 'to', 'mode'].forEach(id => $(id).onchange = () => data && show());
+$('csvV').onclick = () => data && csv('pvz_visits.csv', filtered(data.visits, 'arrived_at'));
+$('csvS').onclick = () => data && csv('pvz_supplies.csv', filtered(data.supplies, 'started_at'));
+$('json').onclick = () => data && save('pvz.json', JSON.stringify({
+  visits: filtered(data.visits, 'arrived_at'), supplies: filtered(data.supplies, 'started_at')
+}), 'application/json');
+</script>
+</body>
+</html>
